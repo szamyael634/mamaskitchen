@@ -81,3 +81,98 @@ Map<String, dynamic>? suggestedDiscount(Map<String, dynamic> product) {
     'suggestedPrice': suggestedPrice,
   };
 }
+
+// Admin metrics for sustainability dashboard
+
+int countDiscountedProducts(List<Map<String, dynamic>> products) {
+  return products.where((p) => (p['discount_pct'] ?? 0) > 0).length;
+}
+
+int countNearExpiryProducts(List<Map<String, dynamic>> products) {
+  return products.where((p) {
+    final s = suggestedDiscount(p);
+    return s != null; // has discount recommendation
+  }).length;
+}
+
+int countExpiredProducts(List<Map<String, dynamic>> products) {
+  var count = 0;
+  final now = DateTime.now().toUtc();
+  for (final p in products) {
+    final dt = parseBackendDate(p['expiration_date'] ?? p['expires_at'] ?? p['expiry'] ?? p['expiration']);
+    if (dt == null) continue;
+    if (dt.isBefore(now)) count++;
+  }
+  return count;
+}
+
+double estimateFoodSavedQuantity(List<Map<String, dynamic>> products) {
+  double total = 0;
+  for (final p in products) {
+    if ((p['discount_pct'] ?? 0) as num > 0) {
+      final qty = p['quantity'];
+      if (qty != null) {
+        try {
+          total += double.parse(qty.toString());
+        } catch (_) {}
+      }
+    }
+  }
+  return total;
+}
+
+double calculateWasteReductionPercentage(
+  List<Map<String, dynamic>> products,
+  List<Map<String, dynamic>> commissionRecords,
+) {
+  if (products.isEmpty) return 0;
+  final saved = estimateFoodSavedQuantity(products);
+  final total = products.fold<double>(0, (sum, p) {
+    final qty = p['quantity'];
+    if (qty != null) {
+      try {
+        return sum + double.parse(qty.toString());
+      } catch (_) {
+        return sum;
+      }
+    }
+    return sum;
+  });
+  if (total == 0) return 0;
+  return (saved / total) * 100;
+}
+
+double calculateCommunityImpactSavings(List<Map<String, dynamic>> commissionRecords) {
+  double totalSavings = 0;
+  for (final record in commissionRecords) {
+    final discountAmount = record['discount_amount'];
+    if (discountAmount != null) {
+      try {
+        totalSavings += double.parse(discountAmount.toString());
+      } catch (_) {}
+    }
+  }
+  return totalSavings;
+}
+
+Map<String, dynamic> calculateSustainabilityMetrics(
+  List<Map<String, dynamic>> products,
+  List<Map<String, dynamic>> commissionRecords,
+) {
+  final discountedCount = countDiscountedProducts(products);
+  final nearExpiryCount = countNearExpiryProducts(products);
+  final expiredCount = countExpiredProducts(products);
+  final foodSaved = estimateFoodSavedQuantity(products);
+  final wasteReduction = calculateWasteReductionPercentage(products, commissionRecords);
+  final communitySavings = calculateCommunityImpactSavings(commissionRecords);
+
+  return {
+    'discountedProductsCount': discountedCount,
+    'nearExpiryCount': nearExpiryCount,
+    'expiredProductsCount': expiredCount,
+    'estimatedFoodSaved': foodSaved,
+    'wasteReductionPercentage': wasteReduction,
+    'communitySavingsAmount': communitySavings,
+    'averageSavingsPerProduct': discountedCount > 0 ? communitySavings / discountedCount : 0,
+  };
+}

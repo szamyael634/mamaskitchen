@@ -930,6 +930,18 @@ class _WorkspaceBody extends StatelessWidget {
             ),
             const SizedBox(height: 16),
           ],
+          if (role == AppRole.admin) ...[
+            _AdminSustainabilityDashboard(products: backend.products, commissionRecords: backend.commissionRecords),
+            const SizedBox(height: 16),
+          ],
+          if (backend.notifications.isNotEmpty) ...[
+            _NotificationsPanel(notifications: backend.notifications),
+            const SizedBox(height: 16),
+          ],
+          if (role == AppRole.buyer) ...[
+            _BuyerNearExpiryDealsPanel(products: backend.products),
+            const SizedBox(height: 16),
+          ],
           if (role == AppRole.admin || role == AppRole.seller) ...[
             _NearExpiryPanel(products: backend.products),
             const SizedBox(height: 16),
@@ -1060,41 +1072,58 @@ class _ListItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: item.background,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: item.border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(color: item.accent, borderRadius: BorderRadius.circular(16)),
-            child: Icon(item.icon, color: Colors.white),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(item.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: _textDark)),
-                    ),
-                    Text(item.trailing, style: const TextStyle(fontWeight: FontWeight.w700, color: _textDark)),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(item.subtitle, style: const TextStyle(color: _textMuted)),
-              ],
+    final isUnavailable = item.availability.toLowerCase() == 'unavailable' || item.availability.toLowerCase() == 'expired';
+    return Opacity(
+      opacity: isUnavailable ? 0.6 : 1.0,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: item.background,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: item.border),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(color: item.accent, borderRadius: BorderRadius.circular(16)),
+              child: Icon(item.icon, color: Colors.white),
             ),
-          ),
-        ],
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(item.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: _textDark)),
+                      ),
+                      if (isUnavailable)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            item.availability,
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.red),
+                          ),
+                        )
+                      else
+                        Text(item.trailing, style: const TextStyle(fontWeight: FontWeight.w700, color: _textDark)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(item.subtitle, style: const TextStyle(color: _textMuted)),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1173,6 +1202,230 @@ class _NearExpiryPanel extends StatefulWidget {
 
   @override
   State<_NearExpiryPanel> createState() => _NearExpiryPanelState();
+}
+
+class _BuyerNearExpiryDealsPanel extends StatelessWidget {
+  const _BuyerNearExpiryDealsPanel({required this.products});
+
+  final List<Map<String, dynamic>> products;
+
+  @override
+  Widget build(BuildContext context) {
+    final deals = products.where((p) {
+      final discount = p['discount_pct'];
+      return discount != null && (discount as num) > 0;
+    }).toList();
+
+    if (deals.isEmpty) {
+      return const _Panel(
+        title: 'Exclusive near-expiry deals',
+        child: _LiveEmptyStrip(
+          title: 'No deals yet',
+          message: 'Check back soon for fresh food at great prices!',
+        ),
+      );
+    }
+
+    return _Panel(
+      title: 'Exclusive near-expiry deals',
+      child: Column(
+        children: [
+          for (int i = 0; i < deals.length && i < 5; i++) ...[
+            Builder(builder: (context) {
+              final product = deals[i];
+              final name = _rowText(product, const ['name', 'title', 'product_name'], 'Deal');
+              final discount = (product['discount_pct'] ?? 0) as num;
+              final price = _rowAmount(product, const ['price', 'amount', 'cost']);
+              final discounted = price != null ? price * (1 - discount / 100) : null;
+              final s = suggestedDiscount(product);
+              final days = s != null ? (s['daysLeft'] is double ? (s['daysLeft'] as double).ceil() : s['daysLeft']) : '?';
+
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8.0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          Text('Expires in $days day(s)', style: const TextStyle(fontSize: 12, color: _textMuted)),
+                        ],
+                      ),
+                    ),
+                    if (price != null) ...[
+                      Text(_currencyValue(price), style: const TextStyle(color: _textMuted, decoration: TextDecoration.lineThrough, fontSize: 12)),
+                      const SizedBox(width: 8),
+                    ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _sage.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${discount.toInt()}% OFF\n${discounted != null ? _currencyValue(discounted) : "Save"}',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: _sage),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            if (i < deals.length - 1 && i < 4) const Divider(),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _NotificationsPanel extends StatelessWidget {
+  const _NotificationsPanel({required this.notifications});
+
+  final List<Map<String, dynamic>> notifications;
+
+  @override
+  Widget build(BuildContext context) {
+    if (notifications.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return _Panel(
+      title: 'Recent notifications',
+      child: Column(
+        children: [
+          for (int i = 0; i < notifications.length && i < 3; i++) ...[
+            Builder(builder: (context) {
+              final notif = notifications[i];
+              final title = _rowText(notif, const ['title', 'subject', 'message_title'], 'Notification');
+              final message = _rowText(notif, const ['message', 'body', 'content', 'description'], 'New update');
+              final type = _rowText(notif, const ['type', 'category', 'notification_type'], 'info');
+
+              IconData icon = Icons.notifications_outlined;
+              Color accent = _textMuted;
+              if (type.toLowerCase().contains('discount') || type.toLowerCase().contains('deal')) {
+                icon = Icons.local_offer_outlined;
+                accent = _sage;
+              } else if (type.toLowerCase().contains('expir') || type.toLowerCase().contains('near')) {
+                icon = Icons.schedule_outlined;
+                accent = _terracotta;
+              } else if (type.toLowerCase().contains('order')) {
+                icon = Icons.receipt_long_outlined;
+                accent = _clay;
+              }
+
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8.0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(icon, color: accent, size: 20),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                          Text(message, style: const TextStyle(fontSize: 12, color: _textMuted), maxLines: 2, overflow: TextOverflow.ellipsis),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            if (i < notifications.length - 1 && i < 2) const Divider(),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AdminSustainabilityDashboard extends StatelessWidget {
+  const _AdminSustainabilityDashboard({required this.products, required this.commissionRecords});
+
+  final List<Map<String, dynamic>> products;
+  final List<Map<String, dynamic>> commissionRecords;
+
+  @override
+  Widget build(BuildContext context) {
+    final metrics = calculateSustainabilityMetrics(products, commissionRecords);
+    final wasteReduction = metrics['wasteReductionPercentage'] as double;
+    final foodSaved = metrics['estimatedFoodSaved'] as double;
+    final discountedCount = metrics['discountedProductsCount'] as int;
+    final savings = metrics['communitySavingsAmount'] as double;
+
+    return _Panel(
+      title: 'Sustainability & impact metrics',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${wasteReduction.toStringAsFixed(1)}%',
+                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: _sage),
+                    ),
+                    const Text('Waste reduction', style: TextStyle(color: _textMuted, fontSize: 12)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${foodSaved.toStringAsFixed(0)} units',
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: _terracotta),
+                    ),
+                    const Text('Food saved', style: TextStyle(color: _textMuted, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Divider(color: _textMuted.withOpacity(0.2)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$discountedCount',
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: _stone),
+                    ),
+                    const Text('Discounted items', style: TextStyle(color: _textMuted, fontSize: 12)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _currencyValue(savings),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: _sage),
+                    ),
+                    const Text('Community savings', style: TextStyle(color: _textMuted, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _NearExpiryPanelState extends State<_NearExpiryPanel> {
@@ -1344,7 +1597,7 @@ class _Metric {
 }
 
 class _ListItem {
-  const _ListItem({required this.title, required this.subtitle, required this.trailing, required this.icon, required this.accent, required this.background, required this.border});
+  const _ListItem({required this.title, required this.subtitle, required this.trailing, required this.icon, required this.accent, required this.background, required this.border, this.availability = 'Available'});
 
   final String title;
   final String subtitle;
@@ -1353,6 +1606,7 @@ class _ListItem {
   final Color accent;
   final Color background;
   final Color border;
+  final String availability;
 }
 
 _RolePalette _paletteForRole(AppRole role) {
@@ -1553,6 +1807,13 @@ List<_ListItem> _itemsFromProducts(List<Map<String, dynamic>> rows) {
     final description = _rowText(row, const ['description', 'summary', 'details'], 'Pulled from Supabase');
     final price = _rowAmount(row, const ['price', 'amount', 'cost']);
     final suggestion = suggestedDiscount(row);
+    
+    // Check if product is expired
+    final expiryDate = parseBackendDate(row['expiration_date'] ?? row['expires_at'] ?? row['expiry'] ?? row['expiration']);
+    final isExpired = expiryDate != null && expiryDate.isBefore(DateTime.now().toUtc());
+    final isInactive = (row['is_active'] ?? true) == false;
+    final availability = (isExpired || isInactive) ? 'Unavailable' : 'Available';
+
     String subtitle = '$seller · $category · $description';
     if (suggestion != null) {
       final daysLeft = suggestion['daysLeft'] is double ? (suggestion['daysLeft'] as double).ceil() : suggestion['daysLeft'].toString();
@@ -1570,6 +1831,7 @@ List<_ListItem> _itemsFromProducts(List<Map<String, dynamic>> rows) {
       accent: _terracotta,
       background: const Color(0xFFFFF5EE),
       border: const Color(0xFFF3D7C8),
+      availability: availability,
     );
   }).toList();
 }
