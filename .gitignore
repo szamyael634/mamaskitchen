@@ -43,3 +43,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Sensitive credentials and secrets
+credentials/
+*.json
+openapi_secret.json
+openapi_secret2.json
